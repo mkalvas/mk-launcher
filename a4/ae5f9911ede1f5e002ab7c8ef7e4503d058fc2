@@ -1,0 +1,19 @@
+LICENSE
+  s_fd0b3bc4746268::t_d6a03412f2239b 1-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a4ae5f9911ede1f5e002ab7c8ef7e4503d058fc2",
+  "prompts": {},
+  "sessions": {
+    "s_fd0b3bc4746268": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a266f0-a383-7623-9710-efb4ddf82ac0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Mike Kalvas <mike@pressbox.studio>"
+    }
+  }
+}
