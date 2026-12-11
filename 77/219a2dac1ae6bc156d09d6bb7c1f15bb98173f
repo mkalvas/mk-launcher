@@ -1,0 +1,29 @@
+build.sh
+  s_fd0b3bc4746268::t_7787ff71c13eb0 15
+README.md
+  s_fd0b3bc4746268::t_fd8497c31a8e89 5
+Shortcut.swift
+  s_fd0b3bc4746268::t_7787ff71c13eb0 56-67,69,91,93-97,100-106,116-137,139-166,176-179,185,189,191,225-226
+Favorites.swift
+  s_fd0b3bc4746268::t_7787ff71c13eb0 1-48,51-119
+  s_fd0b3bc4746268::t_9a69e17d8d7d7f 49-50
+main.swift
+  s_fd0b3bc4746268::t_7787ff71c13eb0 116-119,451-456,477
+  s_fd0b3bc4746268::t_9a69e17d8d7d7f 158-195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "77219a2dac1ae6bc156d09d6bb7c1f15bb98173f",
+  "prompts": {},
+  "sessions": {
+    "s_fd0b3bc4746268": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a266f0-a383-7623-9710-efb4ddf82ac0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Mike Kalvas <mike@pressbox.studio>"
+    }
+  }
+}
