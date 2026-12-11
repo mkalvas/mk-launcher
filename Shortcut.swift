@@ -53,9 +53,20 @@ struct Shortcut: Codable, Equatable {
 }
 
 final class ShortcutController: NSObject {
-    private var registration: EventHotKeyRef?
+    private struct Binding {
+        let id: UInt32
+        let ref: EventHotKeyRef
+        let shortcut: Shortcut
+    }
+    // nil identifies the launcher; file URLs identify favorite applications.
+    private var bindings: [URL?: Binding] = [:]
+    private let favoritesKey = "favoriteApplications"
+    private(set) var favorites: [Favorite] = []
+    private lazy var editor = FavoritesWindow(controller:self)
+    var openFavorite: (URL) -> Void = { _ in }
+    private var installed = false
     private var serial: UInt32 = 0
-    private(set) var current: Shortcut?
+    var current: Shortcut? { bindings[nil]?.shortcut }
     private var recording = false
     private let defaults: UserDefaults
     private let preference = "launcherShortcut"
@@ -77,12 +88,22 @@ final class ShortcutController: NSObject {
         let change = menu.addItem(withTitle:"Change Shortcut…", action:#selector(edit), keyEquivalent:"")
         change.target = self
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed))
-        let installed = InstallEventHandler(GetApplicationEventTarget(), { _,_,_ in
+        let result = InstallEventHandler(GetApplicationEventTarget(), { _,event,_ in
             guard let launcher = NSApp.delegate as? Launcher, !launcher.shortcuts.recording else { return noErr }
-            launcher.toggle()
+            var id = EventHotKeyID()
+            guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                    nil, MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr,
+                  id.signature == 0x464C434B else { return OSStatus(eventNotHandledErr) }
+            launcher.shortcuts.dispatch(id.id) { launcher.toggle() }
             return noErr
         },1,&spec,nil,nil)
-        guard installed == noErr else { change.isEnabled = false; return }
+        guard result == noErr else { change.target = nil; return }
+        installed = true
+        menu.addItem(withTitle:"Favorites…",action:#selector(showFavorites),keyEquivalent:"").target = self
+        if let data = defaults.data(forKey:favoritesKey) {
+            favorites = (try? JSONDecoder().decode([Favorite].self,from:data)) ?? []
+        }
+        for item in favorites { _ = register(item.shortcut, for:item.url) }
         let preferred = saved ?? .standard
         for candidate in [preferred, .standard, .fallback] {
             if apply(candidate, persist:false) { break }
@@ -92,21 +113,57 @@ final class ShortcutController: NSObject {
         }
     }
 
-    func apply(_ shortcut: Shortcut, persist: Bool) -> Bool {
-        if current?.code != shortcut.code || current?.modifiers != shortcut.modifiers {
-            guard !shortcut.reserved else { return false }
-            serial &+= 1
-            var next: EventHotKeyRef?
-            let id = EventHotKeyID(signature:0x464C434B,id:serial)
-            guard RegisterEventHotKey(shortcut.code,shortcut.modifiers,id,GetApplicationEventTarget(),
-                                      UInt32(kEventHotKeyExclusive),&next) == noErr, let next else { return false }
-            if let old = registration, UnregisterEventHotKey(old) != noErr {
-                UnregisterEventHotKey(next)
-                return false
-            }
-            registration = next
-            current = shortcut
+    @objc private func showFavorites() { editor.show() }
+
+    func dispatch(_ id: UInt32, toggle: () -> Void) {
+        guard let match = bindings.first(where: { $0.value.id == id }) else { return }
+        if let url = match.key { openFavorite(url) } else { toggle() }
+    }
+
+    func activeID(for url: URL?) -> UInt32? { bindings[url]?.id }
+
+    private func register(_ shortcut: Shortcut, for url: URL?) -> Bool {
+        guard installed else { return false }
+        for (target, binding) in bindings where binding.shortcut.code == shortcut.code &&
+            binding.shortcut.modifiers == shortcut.modifiers { return target == url }
+        guard !shortcut.reserved else { return false }
+        serial &+= 1
+        var next: EventHotKeyRef?
+        let id = EventHotKeyID(signature:0x464C434B,id:serial)
+        guard RegisterEventHotKey(shortcut.code,shortcut.modifiers,id,GetApplicationEventTarget(),
+                                  UInt32(kEventHotKeyExclusive),&next) == noErr, let next else { return false }
+        if let old = bindings[url], UnregisterEventHotKey(old.ref) != noErr {
+            UnregisterEventHotKey(next)
+            return false
         }
+        bindings[url] = Binding(id:serial,ref:next,shortcut:shortcut)
+        return true
+    }
+
+    func assign(_ shortcut: Shortcut, to url: URL) -> Bool {
+        guard register(shortcut,for:url) else { return false }
+        if let i = favorites.firstIndex(where: { $0.url == url }) {
+            favorites[i].shortcut = shortcut
+        } else {
+            favorites.append(Favorite(url:url,shortcut:shortcut))
+        }
+        saveFavorites()
+        return true
+    }
+
+    func remove(_ url: URL) {
+        if let binding = bindings[url], UnregisterEventHotKey(binding.ref) != noErr { NSSound.beep(); return }
+        bindings[url] = nil
+        favorites.removeAll { $0.url == url }
+        saveFavorites()
+    }
+
+    private func saveFavorites() {
+        defaults.set(try? JSONEncoder().encode(favorites),forKey:favoritesKey)
+    }
+
+    func apply(_ shortcut: Shortcut, persist: Bool) -> Bool {
+        guard register(shortcut,for:nil) else { return false }
         if persist {
             defaults.set(try? JSONEncoder().encode(shortcut),forKey:preference)
         }
@@ -116,18 +173,22 @@ final class ShortcutController: NSObject {
     }
 
     @objc private func edit(_ sender: NSMenuItem) {
+        record(for:nil) { sender.title = "Change Shortcut…" }
+    }
+
+    func record(for url: URL?, saved: () -> Void) {
         guard !recording else { return }
         recording = true
         defer { recording = false }
         NSApp.activate(ignoringOtherApps:true)
         let alert = NSAlert()
-        alert.messageText = "Launcher shortcut"
+        alert.messageText = url.map { "Shortcut for " + $0.deletingPathExtension().lastPathComponent } ?? "Launcher shortcut"
         alert.informativeText = "Press a combination with ⌘, ⌥ or ⌃, or a function key. Esc cancels."
         let save = alert.addButton(withTitle:"Save")
         alert.addButton(withTitle:"Cancel")
-        alert.addButton(withTitle:"Use ⌥Space")
+        if url == nil { alert.addButton(withTitle:"Use ⌥Space") }
         let box = NSView(frame:NSRect(x:0,y:0,width:340,height:72))
-        let label = NSTextField(labelWithString:current?.label ?? "Press shortcut")
+        let label = NSTextField(labelWithString:bindings[url]?.shortcut.label ?? "Press shortcut")
         label.font = .systemFont(ofSize:24,weight:.medium)
         label.alignment = .center
         label.frame = NSRect(x:0,y:34,width:340,height:34)
@@ -161,7 +222,8 @@ final class ShortcutController: NSObject {
             if response == .alertThirdButtonReturn { candidate = .standard }
             else if response != .alertFirstButtonReturn { return }
             guard let candidate else { return }
-            if apply(candidate,persist:true) { sender.title = "Change Shortcut…"; return }
+            let success = url.map { assign(candidate,to:$0) } ?? apply(candidate,persist:true)
+            if success { saved(); return }
             label.stringValue = candidate.label
             hint.stringValue = "Unavailable. Your shortcut hasn’t changed."
             save.isEnabled = false

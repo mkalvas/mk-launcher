@@ -113,6 +113,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWi
         let suite = "dev.mkalvas.mk-launcher.test." + UUID().uuidString
         let preferences = testing ? UserDefaults(suiteName:suite)! : .standard
         shortcuts = ShortcutController(show:show,status:status,defaults:preferences)
+        shortcuts.openFavorite = { [weak self] url in
+            if self?.panel.isVisible == true { self?.close() }
+            self?.openApplication(url)
+        }
         shortcuts.start(menu:menu)
         menu.addItem(.separator())
         menu.addItem(withTitle:"Quit MK Launcher",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
@@ -151,6 +155,44 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWi
             precondition(shortcuts.saved == replacement)
             record(kVK_F18,[.control,.option,.shift],confirm:true)
             precondition(shortcuts.saved == testKey)
+            let first = URL(fileURLWithPath:"/Applications/Firefox.app")
+            let second = URL(fileURLWithPath:"/Applications/Slack.app")
+            precondition(!shortcuts.assign(testKey,to:first))
+            precondition(shortcuts.assign(replacement,to:first))
+            precondition(!shortcuts.assign(replacement,to:second))
+            precondition(!shortcuts.apply(replacement,persist:true))
+            let third = Shortcut(code:UInt32(kVK_F17),modifiers:testKey.modifiers,key:"F17")
+            precondition(shortcuts.assign(third,to:second))
+            precondition(!shortcuts.assign(third,to:first))
+            let stored = preferences.data(forKey:"favoriteApplications")!
+            let decoded = try! JSONDecoder().decode([Favorite].self,from:stored)
+            precondition(decoded == shortcuts.favorites && decoded.count == 2)
+            var launched: [URL] = []
+            shortcuts.openFavorite = { launched.append($0) }
+            func sendHotKey(_ serial: UInt32) {
+                var id = EventHotKeyID(signature:0x464C434B,id:serial)
+                var event: EventRef?
+                precondition(CreateEvent(nil,OSType(kEventClassKeyboard),UInt32(kEventHotKeyPressed),
+                                         GetCurrentEventTime(),0,&event) == noErr)
+                defer { ReleaseEvent(event) }
+                precondition(SetEventParameter(event,EventParamName(kEventParamDirectObject),
+                             EventParamType(typeEventHotKeyID),MemoryLayout<EventHotKeyID>.size,&id) == noErr)
+                precondition(SendEventToEventTarget(event,GetApplicationEventTarget()) == noErr)
+            }
+            let stale = shortcuts.activeID(for:first)!
+            sendHotKey(stale)
+            sendHotKey(shortcuts.activeID(for:second)!)
+            let window = FavoritesWindow(controller:shortcuts)
+            window.show()
+            window.dismiss()
+            shortcuts.remove(second)
+            precondition(shortcuts.assign(third,to:first))
+            sendHotKey(stale)
+            sendHotKey(shortcuts.activeID(for:first)!)
+            precondition(launched == [first,second,first])
+            shortcuts.remove(first)
+            precondition(shortcuts.favorites.isEmpty && shortcuts.saved == testKey)
+            print("Favorites tests passed")
             preferences.removePersistentDomain(forName:suite)
             print("Shortcut:",show.title)
             DispatchQueue.main.async { self.smokeTest() }
@@ -406,6 +448,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWi
         return true
     }
     @objc func clicked(_ sender:NSButton) { selected = sender.tag; perform(reveal:false) }
+    func openApplication(_ url: URL) {
+        NSWorkspace.shared.openApplication(at:url,configuration:.init()) { _,error in
+            if let error { DispatchQueue.main.async { NSApp.presentError(error) } }
+        }
+    }
+
     func perform(reveal:Bool) {
         guard results.indices.contains(selected) else { NSSound.beep(); return }
         let result = results[selected]
@@ -426,9 +474,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWi
                 history[query.lowercased()] = entry.url.path
                 UserDefaults.standard.set(history,forKey:"choices")
             }
-            NSWorkspace.shared.openApplication(at:entry.url,configuration:.init()) { _,error in
-                if let error { DispatchQueue.main.async { NSApp.presentError(error) } }
-            }
+            openApplication(entry.url)
         case .web(let term):
             Firefox.search(term)
         case .dictionary(let word):
