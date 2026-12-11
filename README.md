@@ -1,6 +1,6 @@
 # MK Launcher
 
-Native macOS launcher. Press **⌥Space** to open, **Esc** to dismiss.
+Native macOS launcher. Press **⌥Space** to open, **Esc** to dismiss. Change the shortcut from the lightning bolt menu.
 
 - Launch or switch apps by name or abbreviation. Learns your picks.
 - Open Finder Favorites. **⌘Return** reveals apps and folders in Finder.

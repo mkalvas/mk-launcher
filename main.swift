@@ -29,7 +29,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWi
     let grip = DragGrip()
     var displayBounds = NSRect.zero
     let status = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
-    var hotKey: EventHotKeyRef?
+    var shortcuts: ShortcutController!
     var catalog = [Entry]()
     var panes = [Entry]()
     var folders = [Entry]()
@@ -74,7 +74,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWi
         view.layer?.cornerRadius = 18
         view.layer?.masksToBounds = true
         panel.contentView = view
-        input.placeholderString = "Apps, favorites, math, ? web, > settings"
+        input.placeholderString = "Search"
         input.font = .systemFont(ofSize:23)
         input.isBordered = false
         input.drawsBackground = false
@@ -109,24 +109,49 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWi
         let menu = NSMenu()
         let show = menu.addItem(withTitle:"Show MK Launcher",action:#selector(toggle),keyEquivalent:"")
         show.target = self
+        let testing = CommandLine.arguments.contains("--smoke-test")
+        let suite = "dev.mkalvas.mk-launcher.test." + UUID().uuidString
+        let preferences = testing ? UserDefaults(suiteName:suite)! : .standard
+        shortcuts = ShortcutController(show:show,status:status,defaults:preferences)
+        shortcuts.start(menu:menu)
+        menu.addItem(.separator())
         menu.addItem(withTitle:"Quit MK Launcher",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         status.menu = menu
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed))
-        let installed = InstallEventHandler(GetApplicationEventTarget(),{ _,_,_ in
-            (NSApp.delegate as? Launcher)?.toggle()
-            return noErr
-        },1,&spec,nil,nil)
-        for modifier in [optionKey,controlKey | optionKey] where installed == noErr {
-            if RegisterEventHotKey(UInt32(kVK_Space),UInt32(modifier),EventHotKeyID(signature:0x464C434B,id:1),GetApplicationEventTarget(),0,&hotKey) == noErr {
-                show.title += modifier == optionKey ? "   ⌥Space" : "   ⌃⌥Space"
-                break
-            }
-        }
-        status.button?.toolTip = show.title
         panel.handle = { [weak self] event in self?.key(event) ?? false }
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self,selector:#selector(active(_:)),name:NSWorkspace.didActivateApplicationNotification,object:nil)
-        if CommandLine.arguments.contains("--smoke-test") {
+        if testing {
+            precondition(input.placeholderString == "Search")
+            let testKey = Shortcut(code:UInt32(kVK_F18),modifiers:UInt32(controlKey | optionKey | shiftKey),key:"F18")
+            precondition(shortcuts.apply(testKey,persist:true))
+            precondition(shortcuts.saved == testKey)
+            let replacement = Shortcut(code:UInt32(kVK_F19),modifiers:testKey.modifiers,key:"F19")
+            precondition(shortcuts.apply(replacement,persist:true))
+            precondition(shortcuts.saved == replacement)
+            let spotlight = Shortcut(code:UInt32(kVK_Space),modifiers:UInt32(cmdKey),key:"Space")
+            print("⌘Space reserved:",spotlight.reserved)
+            if spotlight.reserved {
+                precondition(!shortcuts.apply(spotlight,persist:true))
+                precondition(shortcuts.current == replacement && shortcuts.saved == replacement)
+            }
+            func record(_ key: Int, _ flags: NSEvent.ModifierFlags, confirm: Bool) {
+                let timer = Timer(timeInterval:0.12,repeats:false) { _ in
+                    guard let window = NSApp.modalWindow else { fatalError("Missing recorder") }
+                    for (code,mods) in [(key,flags),(confirm ? kVK_Return : kVK_Escape,NSEvent.ModifierFlags())] {
+                        let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:mods,
+                            timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,
+                            context:nil,characters:" ",charactersIgnoringModifiers:" ",isARepeat:false,keyCode:UInt16(code))!
+                        NSApp.postEvent(event,atStart:false)
+                    }
+                }
+                RunLoop.main.add(timer,forMode:.modalPanel)
+                menu.performActionForItem(at:1)
+            }
+            record(kVK_F18,[.control,.option,.shift],confirm:false)
+            precondition(shortcuts.saved == replacement)
+            record(kVK_F18,[.control,.option,.shift],confirm:true)
+            precondition(shortcuts.saved == testKey)
+            preferences.removePersistentDomain(forName:suite)
             print("Shortcut:",show.title)
             DispatchQueue.main.async { self.smokeTest() }
             return

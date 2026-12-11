@@ -12,7 +12,7 @@ if [[ ${1:-} == test ]]; then
     "$out/tests"
     exit
 fi
-compile Placement.swift Firefox.swift main.swift -o "$app/Contents/MacOS/MKLauncher"
+compile Shortcut.swift Placement.swift Firefox.swift main.swift -o "$app/Contents/MacOS/MKLauncher"
 cp Info.plist "$app/Contents/"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
