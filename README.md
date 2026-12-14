@@ -14,11 +14,14 @@ Native macOS launcher. Press **⌥Space** to open, **Esc** to dismiss. Change th
 
 Drag to reposition. The panel snaps to guides and remembers its position per display.
 
-## Build and run
+## Install
 
 Requires Xcode Command Line Tools.
 
 ```sh
-./build.sh
-open ".build/MK Launcher.app"
+./build.sh install
 ```
+
+Builds, installs to `~/Applications/MK Launcher.app`, and launches it. Update with `git pull --ff-only && ./build.sh install`.
+
+Use `./build.sh` to build only or `./build.sh test` to run tests.
