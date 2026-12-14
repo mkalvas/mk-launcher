@@ -105,7 +105,22 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWi
             view.addSubview(button)
             rows.append((button,icon,title,detail))
         }
-        status.button?.image = NSImage(systemSymbolName:"bolt.circle",accessibilityDescription:"MK Launcher")
+        let glyph = NSImage(size:NSSize(width:18,height:18),flipped:false) { _ in
+            NSColor.black.set()
+            let prompt = NSBezierPath()
+            prompt.lineWidth = 2.5
+            prompt.lineCapStyle = .round
+            prompt.lineJoinStyle = .round
+            prompt.move(to:NSPoint(x:2,y:14))
+            prompt.line(to:NSPoint(x:7,y:9))
+            prompt.line(to:NSPoint(x:2,y:4))
+            prompt.stroke()
+            NSBezierPath(roundedRect:NSRect(x:9,y:3,width:8,height:2.5),xRadius:0.6,yRadius:0.6).fill()
+            return true
+        }
+        glyph.isTemplate = true
+        glyph.accessibilityDescription = "MK Launcher"
+        status.button?.image = glyph
         let menu = NSMenu()
         let show = menu.addItem(withTitle:"Show MK Launcher",action:#selector(toggle),keyEquivalent:"")
         show.target = self
