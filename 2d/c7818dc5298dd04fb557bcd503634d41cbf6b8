@@ -1,0 +1,21 @@
+README.md
+  s_fd0b3bc4746268::t_e51e939ab0c59b 17,22,24-27
+build.sh
+  s_fd0b3bc4746268::t_e51e939ab0c59b 2-6,10,19,33-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2dc7818dc5298dd04fb557bcd503634d41cbf6b8",
+  "prompts": {},
+  "sessions": {
+    "s_fd0b3bc4746268": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a266f0-a383-7623-9710-efb4ddf82ac0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Mike Kalvas <mike@pressbox.studio>"
+    }
+  }
+}
